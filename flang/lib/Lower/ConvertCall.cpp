@@ -19,6 +19,7 @@
 #include "flang/Lower/ConvertVariable.h"
 #include "flang/Lower/CustomIntrinsicCall.h"
 #include "flang/Lower/HlfirIntrinsics.h"
+#include "flang/Lower/MultiImageFortran.h"
 #include "flang/Lower/OpenACC.h"
 #include "flang/Lower/OpenMP.h"
 #include "flang/Lower/PFTBuilder.h"
@@ -824,6 +825,15 @@ Fortran::lower::genCallOpAndResult(
     }
   }
 
+  // Generate aliased coarray for dummy coarray argument if needed.
+  for (auto [oper, arg] : llvm::zip(operands, caller.getPassedArguments())) {
+    const Fortran::semantics::Symbol *dummySym = caller.getDummySymbol(arg);
+    if (dummySym && Fortran::evaluate::IsCoarray(dummySym)) {
+      mlir::Value coArg{caller.getInput(arg)};
+      genAliasCoarray(converter, loc, coArg, *dummySym);
+    }
+  }
+
   if (!caller.getCallDescription().chevrons().empty()) {
     // A call to a CUDA kernel with the chevron syntax.
 
@@ -1063,6 +1073,21 @@ Fortran::lower::genCallOpAndResult(
     fir::SaveResultOp::create(builder, loc, callResult,
                               fir::getBase(*allocatedResult), arrayResultShape,
                               resultLengths);
+  }
+
+  // Destroying all created aliased coarray if needed.
+  for (auto [oper, arg] : llvm::zip(operands, caller.getPassedArguments())) {
+    const Fortran::semantics::Symbol *dummySym = caller.getDummySymbol(arg);
+    if (dummySym && Fortran::evaluate::IsCoarray(dummySym)) {
+      const auto dummyName = converter.mangleName(*dummySym);
+      auto global = builder.getModule().lookupSymbol<fir::GlobalOp>(dummyName);
+      assert(global &&
+             "coarray: dummy argument should be global and/or he's missing.");
+
+      mlir::Value addrOf = fir::AddrOfOp::create(
+          builder, loc, global.resultType(), global.getSymbol());
+      genDestroyAliasCoarray(converter, loc, addrOf);
+    }
   }
 
   if (evaluateInMemory) {

@@ -120,9 +120,9 @@ static mlir::Value convertRefTypeToCPtrType(fir::FirOpBuilder &builder,
 }
 
 mlir::Value getCoarrayHandle(fir::FirOpBuilder &builder, mlir::Location loc,
-                             mlir::Value coarray) {
+                             mlir::Value coarray, bool withCompSuffix = true) {
   mlir::Type handleTy = getCoarrayHandleType(builder, loc);
-  std::string uniqName = mif::getFullUniqName(coarray);
+  std::string uniqName = mif::getFullUniqName(coarray, withCompSuffix);
   if (!uniqName.empty()) {
     std::string globalName = uniqName + coarrayHandleSuffix.str();
     mlir::SymbolRefAttr symAttr =
@@ -1749,6 +1749,83 @@ struct MIFEventQueryOpConversion
   }
 };
 
+/// Convert mif.alias_destroy operation to runtime call of 'prif_alias_destroy'
+struct MIFAliasDestroyOpConversion
+    : public mlir::OpRewritePattern<mif::AliasDestroyOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult
+  matchAndRewrite(mif::AliasDestroyOp op,
+                  mlir::PatternRewriter &rewriter) const override {
+    auto mod = op->template getParentOfType<mlir::ModuleOp>();
+    fir::FirOpBuilder builder(rewriter, mod);
+    mlir::Location loc = op.getLoc();
+
+    mlir::Type handleTy = getCoarrayHandleType(builder, loc);
+    mlir::Type refTy = builder.getRefType(handleTy);
+    mlir::FunctionType ftype =
+        mlir::FunctionType::get(builder.getContext(),
+                                /*inputs*/ {refTy}, /*results*/ {});
+    mlir::func::FuncOp funcOp =
+        builder.createFunction(loc, getPRIFProcName("alias_destroy"), ftype);
+
+    mlir::Value aliasHandle =
+        getCoarrayHandle(builder, loc, op.getCoarray(), false);
+
+    llvm::SmallVector<mlir::Value> args =
+        fir::runtime::createArguments(builder, loc, ftype, aliasHandle);
+    fir::CallOp callOp = fir::CallOp::create(builder, loc, funcOp, args);
+
+    rewriter.replaceOp(op, callOp);
+    return mlir::success();
+  }
+};
+
+/// Convert mif.alias_create operation to runtime call of 'prif_alias_create'
+struct MIFAliasCreateOpConversion
+    : public mlir::OpRewritePattern<mif::AliasCreateOp> {
+  using OpRewritePattern::OpRewritePattern;
+
+  mlir::LogicalResult
+  matchAndRewrite(mif::AliasCreateOp op,
+                  mlir::PatternRewriter &rewriter) const override {
+    auto mod = op->template getParentOfType<mlir::ModuleOp>();
+    fir::FirOpBuilder builder(rewriter, mod);
+    mlir::Location loc = op.getLoc();
+
+    mlir::Type i64Ty = builder.getI64Type();
+    mlir::Type refTy = builder.getRefType(builder.getNoneType());
+    mlir::Type handleTy = getCoarrayHandleType(builder, loc);
+    mlir::Type coboundsTy = genBoxedSequenceType(i64Ty);
+    mlir::FunctionType ftype = mlir::FunctionType::get(
+        builder.getContext(),
+        /*inputs*/
+        {refTy, coboundsTy, coboundsTy, builder.getRefType(i64Ty),
+         builder.getRefType(handleTy)},
+        /*results*/ {});
+    mlir::func::FuncOp funcOp =
+        builder.createFunction(loc, getPRIFProcName("alias_create"), ftype);
+
+    mlir::Value aliasHandle = builder.createTemporary(loc, handleTy);
+    mlir::Value sourceHandle =
+        getCoarrayHandle(builder, loc, op.getCoarray(), false);
+
+    mlir::Value offset = builder.createTemporary(loc, i64Ty);
+    mlir::Value offset_val =
+        computeOffsetInBytes(builder, loc, op.getCoarray());
+    fir::StoreOp::create(builder, loc, offset_val, offset);
+
+    llvm::SmallVector<mlir::Value> args = fir::runtime::createArguments(
+        builder, loc, ftype, sourceHandle, op.getAliasLcobounds(),
+        op.getAliasUcobounds(), offset, aliasHandle);
+    fir::CallOp callOp = fir::CallOp::create(builder, loc, funcOp, args);
+
+    storeCoarrayHandle(builder, loc, aliasHandle, op.getAliasUniqName().str());
+    rewriter.replaceOp(op, callOp);
+    return mlir::success();
+  }
+};
+
 static void genCoarrayHandle(fir::FirOpBuilder &builder, mlir::ModuleOp mod,
                              fir::DeclareOp op) {
   builder.setInsertionPointAfter(op);
@@ -1835,6 +1912,7 @@ void mif::populateMIFOpConversionPatterns(
       MIFDeallocCoarrayOpConversion, MIFCoshapeOpConversion,
       MIFLcoboundOpConversion, MIFUcoboundOpConversion,
       MIFImageIndexOpConversion, MIFEventPostOpConversion,
-      MIFEventWaitOpConversion, MIFEventQueryOpConversion>(
+      MIFEventWaitOpConversion, MIFEventQueryOpConversion,
+      MIFAliasCreateOpConversion, MIFAliasDestroyOpConversion>(
       patterns.getContext());
 }

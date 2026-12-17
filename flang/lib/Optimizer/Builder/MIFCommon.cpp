@@ -8,39 +8,42 @@
 
 #include "flang/Optimizer/Builder/MIFCommon.h"
 #include "flang/Optimizer/Builder/HLFIRTools.h"
+#include "flang/Optimizer/Dialect/FIRType.h"
 #include "flang/Optimizer/Dialect/MIF/MIFOps.h"
 #include "flang/Optimizer/HLFIR/HLFIROps.h"
 #include "llvm/ADT/TypeSwitch.h"
 
-std::string mif::getFullUniqName(mlir::Value addr) {
+std::string mif::getFullUniqName(mlir::Value addr,
+                                 bool withComponentNameSuffix) {
   mlir::Operation *op = addr.getDefiningOp();
   if (auto designateOp = mlir::dyn_cast<hlfir::DesignateOp>(op)) {
-    if (designateOp.getComponent())
+    if (designateOp.getComponent() && withComponentNameSuffix)
       return getFullUniqName(designateOp.getMemref()) + "." +
              designateOp.getComponent()->getValue().str();
-    return getFullUniqName(designateOp.getMemref());
+    return getFullUniqName(designateOp.getMemref(), withComponentNameSuffix);
   } else if (auto declareOp = mlir::dyn_cast<hlfir::DeclareOp>(op))
     return declareOp.getUniqName().getValue().str();
   else if (auto declareOp = mlir::dyn_cast<fir::DeclareOp>(op))
     return declareOp.getUniqName().getValue().str();
   else if (auto load = mlir::dyn_cast<fir::LoadOp>(op))
-    return getFullUniqName(load.getMemref());
+    return getFullUniqName(load.getMemref(), withComponentNameSuffix);
   else if (auto ba = mlir::dyn_cast<fir::BoxAddrOp>(op))
-    return getFullUniqName(ba.getVal());
+    return getFullUniqName(ba.getVal(), withComponentNameSuffix);
   else if (auto c = mlir::dyn_cast<fir::ConvertOp>(op))
-    return getFullUniqName(c.getValue());
+    return getFullUniqName(c.getValue(), withComponentNameSuffix);
   else if (auto rb = mlir::dyn_cast<fir::ReboxOp>(op))
-    return getFullUniqName(rb.getBox());
+    return getFullUniqName(rb.getBox(), withComponentNameSuffix);
   else if (auto eb = mlir::dyn_cast<fir::EmboxOp>(op))
-    return getFullUniqName(eb.getMemref());
+    return getFullUniqName(eb.getMemref(), withComponentNameSuffix);
   else if (auto ac = mlir::dyn_cast<fir::ArrayCoorOp>(op))
-    return getFullUniqName(ac.getMemref());
+    return getFullUniqName(ac.getMemref(), withComponentNameSuffix);
   else if (auto ebc = mlir::dyn_cast<fir::EmboxCharOp>(op))
-    return getFullUniqName(ebc.getMemref());
+    return getFullUniqName(ebc.getMemref(), withComponentNameSuffix);
   else if (auto c = mlir::dyn_cast<fir::CoordinateOp>(op)) {
-    if (c.getFieldIndicesAttr()) {
+    if (c.getFieldIndicesAttr() && withComponentNameSuffix) {
       mlir::Type eleTy = fir::getFortranElementType(c.getRef().getType());
-      std::string uniqName = getFullUniqName(c.getRef());
+      std::string uniqName =
+          getFullUniqName(c.getRef(), withComponentNameSuffix);
       for (auto index : c.getIndices()) {
         llvm::TypeSwitch<fir::IntOrValue>(index)
             .Case<mlir::IntegerAttr>([&](mlir::IntegerAttr intAttr) {
@@ -54,12 +57,15 @@ std::string mif::getFullUniqName(mlir::Value addr) {
                 }
               }
             })
-            .Case<mlir::Value>(
-                [&](mlir::Value v) { return getFullUniqName(v); });
+            .Case<mlir::Value>([&](mlir::Value v) {
+              return getFullUniqName(v, withComponentNameSuffix);
+            });
       }
       return uniqName;
     }
-    return getFullUniqName(c.getRef());
+    return getFullUniqName(c.getRef(), withComponentNameSuffix);
+  } else if (auto addr = mlir::dyn_cast<fir::AddrOfOp>(op)) {
+    return addr.getSymbol().getRootReference().getValue().str();
   }
   return "";
 }

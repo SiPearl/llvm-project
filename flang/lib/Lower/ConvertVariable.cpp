@@ -2916,6 +2916,7 @@ static void genDeclareSymbol(Fortran::lower::AbstractConverter &converter,
     auto [storage, storageOffset] = converter.getSymbolStorage(sym);
 
     if (Fortran::evaluate::IsCoarray(sym) &&
+        !Fortran::semantics::IsDummy(sym) &&
         !Fortran::semantics::IsAllocatableOrPointer(sym)) {
       auto newBase = hlfir::DeclareOp::create(
           builder, loc, base, name, /*shape=*/nullptr, lenParams, dummyScope,
@@ -3148,12 +3149,8 @@ void Fortran::lower::mapSymbolAttributes(
   }
 
   if (isDummy) {
-    if (Fortran::evaluate::IsCoarray(sym))
-      // Operation in MIF dialect to create an alias of the coarray not
-      // yet supported (by using the procedure provided by PRIF).
-      TODO(loc, "coarray: dummy argument not yet supported");
-
     mlir::Value dummyArg = symMap.lookupSymbol(sym).getAddr();
+
     if (lowerToBoxValue(sym, dummyArg, converter)) {
       llvm::SmallVector<mlir::Value> lbounds;
       llvm::SmallVector<mlir::Value> explicitExtents;
@@ -3503,7 +3500,7 @@ void Fortran::lower::mapSymbolAttributes(
     isHostAssociated = !var.isModuleOrSubmoduleVariable() &&
                        Fortran::semantics::IsHostAssociated(sym, curScope);
   }
-  if (Fortran::evaluate::IsCoarray(sym) && !isHostAssociated) {
+  if (Fortran::evaluate::IsCoarray(sym) && !isHostAssociated && !isDummy) {
     assert(Fortran::semantics::IsSaved(sym) &&
            "Non-ALLOCATABLE coarray variable must be save.");
     if (sym.owner().kind() != Fortran::semantics::Scope::Kind::MainProgram ||

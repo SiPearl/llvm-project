@@ -508,6 +508,67 @@ void Fortran::lower::genAllocateNonAllocatableSaveCoarray(
                                      localAddrOp->getResult(0));
 }
 
+void Fortran::lower::genAliasCoarray(
+    Fortran::lower::AbstractConverter &converter, mlir::Location loc,
+    mlir::Value coarray, const Fortran::semantics::Symbol &sym) {
+  converter.checkCoarrayEnabled();
+  fir::FirOpBuilder &builder = converter.getFirOpBuilder();
+
+  mlir::Value aliasLcobounds, aliasUcobounds;
+  if (!Fortran::semantics::IsAllocatableOrPointer(sym)) {
+    aliasLcobounds = Fortran::lower::genLowerCoBounds(converter, loc, sym);
+    aliasUcobounds = Fortran::lower::genUpperCoBounds(converter, loc, sym);
+  } else {
+    int corank = fir::getBoxCorank(fir::unwrapRefType(coarray.getType()));
+    assert(corank >= 1 && "coarray: aliasing with an invalid corank");
+    mlir::Type i64Ty = builder.getI64Type();
+    mlir::Type arrayLType = fir::SequenceType::get(
+        {static_cast<fir::SequenceType::Extent>(corank)}, i64Ty);
+    aliasLcobounds = fir::AllocaOp::create(builder, loc, arrayLType);
+    mlir::Type arrayUType = fir::SequenceType::get(
+        {static_cast<fir::SequenceType::Extent>(corank - 1)}, i64Ty);
+    aliasUcobounds = fir::AllocaOp::create(builder, loc, arrayUType);
+
+    mlir::Type idxTy = builder.getIndexType();
+    for (int d = 1; d <= corank; ++d) {
+      mlir::Value idx = builder.createIntegerConstant(loc, idxTy, d - 1);
+      mlir::Value dim = builder.createIntegerConstant(loc, i64Ty, d);
+      // lcobound
+      mlir::Value lcb =
+          mif::LcoboundOp::create(builder, loc, i64Ty, coarray, dim);
+      mlir::Value gepL =
+          fir::CoordinateOp::create(builder, loc, builder.getRefType(i64Ty),
+                                    aliasLcobounds, mlir::ValueRange{idx});
+      fir::StoreOp::create(builder, loc, lcb, gepL);
+
+      // No need to compute the last ucobound
+      if (d == corank)
+        break;
+      // ucobound
+      mlir::Value ucb =
+          mif::LcoboundOp::create(builder, loc, i64Ty, coarray, dim);
+      mlir::Value gepU =
+          fir::CoordinateOp::create(builder, loc, builder.getRefType(i64Ty),
+                                    aliasUcobounds, mlir::ValueRange{idx});
+      fir::StoreOp::create(builder, loc, ucb, gepU);
+    }
+    aliasLcobounds = builder.createBox(loc, aliasLcobounds);
+    aliasUcobounds = builder.createBox(loc, aliasUcobounds);
+  }
+
+  std::string uniqName = converter.mangleName(sym);
+  mif::AliasCreateOp::create(builder, loc, uniqName, coarray, aliasLcobounds,
+                             aliasUcobounds);
+}
+
+void Fortran::lower::genDestroyAliasCoarray(
+    Fortran::lower::AbstractConverter &converter, mlir::Location loc,
+    mlir::Value coarray) {
+  converter.checkCoarrayEnabled();
+  fir::FirOpBuilder &builder = converter.getFirOpBuilder();
+  mif::AliasDestroyOp::create(builder, loc, coarray);
+}
+
 //===----------------------------------------------------------------------===//
 // COARRAY expressions
 //===----------------------------------------------------------------------===//

@@ -18,7 +18,16 @@ static constexpr llvm::StringRef mifSaveCoarraysAllocName =
 
 namespace mif {
 
-std::string getFullUniqName(mlir::Value addr);
+// This function retrieves the uniqName of a coarray by tracing back through the
+// FIR/HLFIR operations. If it is a derived type, the component names are
+// concatenated as a suffix. This will allow us to directly determine whether we
+// need to perform a (de)allocation or an access op or other kind of op in MIF
+// using PRIF’s “indirect” procedures (currently not implemented). The
+// withComponentNameSuffix parameter lets you specify whether you want to
+// include the component names as a suffix (ex: not required for creating
+// aliases).
+std::string getFullUniqName(mlir::Value addr,
+                            bool withComponentNameSuffix = true);
 
 mlir::Value genImageIndex(fir::FirOpBuilder &, mlir::Location loc,
                           mlir::Value coarray, mlir::Value sub,

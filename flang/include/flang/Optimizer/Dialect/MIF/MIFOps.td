@@ -576,22 +576,58 @@ def mif_AllocCoarrayOp
   }];
 }
 
-def mif_DeallocCoarrayOp
+ def mif_DeallocCoarrayOp
     : mif_Op<"dealloc_coarray", [AttrSizedOperandSegments,
                                  MemoryEffects<[MemFree<DefaultResource>]>]> {
-  let summary = "Perform the deallocation of a coarray";
-  let description = [{
-    This call releases memory allocated by `mif_AllocCoarrayOp` for a coarray.
-  }];
+   let summary = "Perform the deallocation of a coarray";
+   let description = [{
+     This call releases memory allocated by `mif_AllocCoarrayOp` for a coarray.
+   }];
   let arguments = (ins Arg<fir_ReferenceType, "", [MemFree]>:$coarray,
       Arg<Optional<AnyReferenceLike>, "", [MemWrite]>:$stat,
       Arg<Optional<AnyRefOrBoxType>, "", [MemWrite]>:$errmsg);
+ 
+   let assemblyFormat = [{
+    $coarray (`stat` $stat^ )?  (`errmsg` $errmsg^ )?
+     attr-dict `:` functional-type(operands, results)
+   }];
+ }
+
+
+def mif_AliasCreateOp : mif_Op<"alias_create", [MemoryEffects<[MemAlloc<DefaultResource>]>]> {
+  let summary = "Create a new coarray descriptor aliased.";
+  let description = [{
+    Arguments:
+      `alias_lcobounds` and `alias_ucobounds` are the new cobounds to be used
+      for the new alias.
+    Result : Is a new coarray that aliases the data in the existing coarray
+      in argument.
+  }];
+
+  let arguments = (ins StrAttr:$alias_uniq_name,
+                       Arg<AnyRefOrBoxType, "", [MemRead]>:$coarray,
+                       AnyBoxedArray:$alias_lcobounds,
+                       AnyBoxedArray:$alias_ucobounds);
 
   let assemblyFormat = [{
-    $coarray (`stat` $stat^ )?  (`errmsg` $errmsg^ )?
+    `coarray` $coarray
+    `alias_lcobounds` $alias_lcobounds  
+    `alias_ucobounds` $alias_ucobounds
+    `alias_uniq_name` `(` $alias_uniq_name `)`
     attr-dict `:` functional-type(operands, results)
   }];
 }
+
+def mif_AliasDestroyOp : mif_Op<"alias_destroy", []> {
+  let summary = "Delete an alias descriptor.";
+
+  let arguments = (ins AnyRefOrBoxType:$coarray);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $coarray attr-dict `:` functional-type(operands, results)
+  }];
+}
+
 
 //===----------------------------------------------------------------------===//
 // Events 

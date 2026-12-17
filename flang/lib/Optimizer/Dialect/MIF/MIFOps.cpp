@@ -351,5 +351,10 @@ llvm::LogicalResult mif::ImageIndexOp::verify() {
   return mlir::success();
 }
 
+//===----------------------------------------------------------------------===//
+// AliasDestroyOp
+//===----------------------------------------------------------------------===//
+
+llvm::LogicalResult mif::AliasDestroyOp::verify() { return checkCorank(*this); }
 #define GET_OP_CLASSES
 #include "flang/Optimizer/Dialect/MIF/MIFOps.cpp.inc"

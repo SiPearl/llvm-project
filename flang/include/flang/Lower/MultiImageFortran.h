@@ -89,6 +89,11 @@ void genAllocateNonAllocatableSaveCoarray(AbstractConverter &converter,
                                           const semantics::Symbol &sym,
                                           mlir::Value addr);
 
+void genAliasCoarray(AbstractConverter &converter, mlir::Location loc,
+                     mlir::Value coarray, const semantics::Symbol &sym);
+void genDestroyAliasCoarray(AbstractConverter &converter, mlir::Location loc,
+                            mlir::Value coarray);
+
 //===----------------------------------------------------------------------===//
 // EVENT and NOTIFY statements
 //===----------------------------------------------------------------------===//
